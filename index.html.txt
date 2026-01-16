@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>PILOT - Gear Jumper</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <style>
+        body { margin: 0; background: #1a1a2e; color: white; font-family: sans-serif; overflow: hidden; touch-action: none; }
+        canvas { display: block; }
+        #ui { position: absolute; top: 20px; left: 20px; pointer-events: none; }
+        #msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); text-align: center; }
+        .hidden { display: none; }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <h1 id="score">Score: 0</h1>
+    </div>
+    <div id="msg">
+        <h1>PILOT</h1>
+        <p>Tap to jump to the next gear</p>
+        <button id="startBtn" style="padding: 15px 30px; font-size: 20px; cursor: pointer;">START</button>
+    </div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const startBtn = document.getElementById('startBtn');
+        const scoreElement = document.getElementById('score');
+        const msg = document.getElementById('msg');
+
+        let score = 0;
+        let gameState = 'START'; // START, PLAYING, GAMEOVER
+        let player, gears, particles;
+
+        function init() {
+            canvas.width = window.innerWidth;
+            canvas.height = window.innerHeight;
+            player = {
+                angle: 0,
+                gearIndex: 0,
+                isJumping: false,
+                x: 0, y: 0,
+                radius: 8,
+                jumpX: 0, jumpY: 0,
+                vX: 0, vY: 0
+            };
+            gears = [];
+            particles = [];
+            score = 0;
+            scoreElement.innerText = "Score: 0";
+            
+            // Create first few gears
+            for(let i=0; i<5; i++) {
+                spawnGear(i);
+            }
+        }
+
+        function spawnGear(index) {
+            const lastGear = gears[index - 1];
+            const size = 40 + Math.random() * 40;
+            let x, y;
+
+            if (!lastGear) {
+                x = canvas.width / 2;
+                y = canvas.height - 150;
+            } else {
+                // Spawn next gear above the previous one with some horizontal offset
+                x = lastGear.x + (Math.random() - 0.5) * 200;
+                y = lastGear.y - 200 - Math.random() * 50;
+                // Keep within screen bounds
+                x = Math.max(80, Math.min(canvas.width - 80, x));
+            }
+
+            gears.push({
+                x: x, y: y,
+                radius: size,
+                rotation: 0,
+                speed: (0.02 + Math.random() * 0.04) * (Math.random() > 0.5 ? 1 : -1)
+            });
+        }
+
+        function update() {
+            if (gameState !== 'PLAYING') return;
+
+            const currentGear = gears[player.gearIndex];
+
+            if (!player.isJumping) {
+                // Rotate with gear
+                player.angle += currentGear.speed;
+                player.x = currentGear.x + Math.cos(player.angle) * currentGear.radius;
+                player.y = currentGear.y + Math.sin(player.angle) * currentGear.radius;
+            } else {
+                // Move in straight line jump
+                player.x += player.vX;
+                player.y += player.vY;
+
+                // Check collision with next gear
+                const nextGear = gears[player.gearIndex + 1];
+                const dx = player.x - nextGear.x;
+                const dy = player.y - nextGear.y;
+                const dist = Math.sqrt(dx*dx + dy*dy);
+
+                if (dist < nextGear.radius + 5) {
+                    player.isJumping = false;
+                    player.gearIndex++;
+                    player.angle = Math.atan2(dy, dx);
+                    score++;
+                    scoreElement.innerText = "Score: " + score;
+                    spawnGear(gears.length);
+                    
+                    // Screen Shake / Polish
+                    if (player.gearIndex > 2) {
+                        gears.shift();
+                        player.gearIndex--;
+                    }
+                }
+
+                // Game Over if out of bounds
+                if (player.y < 0 || player.y > canvas.height || player.x < 0 || player.x > canvas.width) {
+                    gameState = 'GAMEOVER';
+                    msg.classList.remove('hidden');
+                    msg.innerHTML = `<h1>CRASHED!</h1><p>Final Score: ${score}</p><button onclick="location.reload()" style="padding:15px; cursor:pointer;">RETRY</button>`;
+                }
+            }
+
+            // Update gear rotations
+            gears.forEach(g => g.rotation += g.speed);
+        }
+
+        function draw() {
+            ctx.fillStyle = '#1a1a2e';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Gears
+            gears.forEach((g, i) => {
+                ctx.strokeStyle = i === player.gearIndex + 1 ? '#00d2ff' : '#4e4e6a';
+                ctx.lineWidth = 4;
+                ctx.beginPath();
+                ctx.arc(g.x, g.y, g.radius, 0, Math.PI * 2);
+                ctx.stroke();
+                
+                // Gear Teeth (visual only)
+                for(let a=0; a<Math.PI*2; a+=Math.PI/4) {
+                    ctx.beginPath();
+                    ctx.moveTo(g.x + Math.cos(a + g.rotation) * g.radius, g.y + Math.sin(a + g.rotation) * g.radius);
+                    ctx.lineTo(g.x + Math.cos(a + g.rotation) * (g.radius + 10), g.y + Math.sin(a + g.rotation) * (g.radius + 10));
+                    ctx.stroke();
+                }
+            });
+
+            // Draw Player
+            ctx.fillStyle = '#fff';
+            ctx.shadowBlur = 15;
+            ctx.shadowColor = '#00d2ff';
+            ctx.beginPath();
+            ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.shadowBlur = 0;
+
+            requestAnimationFrame(() => {
+                update();
+                draw();
+            });
+        }
+
+        function jump() {
+            if (gameState !== 'PLAYING' || player.isJumping) return;
+            player.isJumping = true;
+            // Jump direction is perpendicular to the gear radius (tangent)
+            player.vX = Math.cos(player.angle + Math.PI/2 * (gears[player.gearIndex].speed > 0 ? 1 : -1)) * 12;
+            player.vY = Math.sin(player.angle + Math.PI/2 * (gears[player.gearIndex].speed > 0 ? 1 : -1)) * 12;
+        }
+
+        startBtn.addEventListener('click', () => {
+            msg.classList.add('hidden');
+            gameState = 'PLAYING';
+            init();
+            draw();
+        });
+
+        window.addEventListener('touchstart', jump);
+        window.addEventListener('mousedown', jump);
+    </script>
+</body>
+</html>
+
